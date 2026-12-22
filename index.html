@@ -76,5 +76,56 @@ iframe{border:0;display:block;width:100%;height:100%;position:fixed;inset:0;back
   setTimeout(hide, 15000);
 })();
 </script>
+<style>
+#ps{position:fixed;left:12px;right:12px;bottom:max(14px,env(safe-area-inset-bottom));z-index:4;max-width:520px;margin:0 auto;background:#17181e;border:1px solid rgba(255,90,95,.5);border-radius:18px;padding:16px;color:#fff;font-family:"Hiragino Sans","Noto Sans JP",sans-serif;box-shadow:0 14px 50px rgba(0,0,0,.7)}
+#ps b{display:block;font-size:16px}#ps p{margin:6px 0 14px;font-size:13px;line-height:1.6;color:rgba(255,255,255,.7)}
+#ps div{display:flex;gap:8px}#ps button{flex:1;border:0;border-radius:13px;padding:13px;font:700 15px inherit;font-family:inherit;color:#fff;background:linear-gradient(180deg,#ff6a6f,#e0353f 55%,#b3212d)}
+#ps button.g{flex:0 0 34%;background:none;border:1px solid rgba(255,255,255,.18);color:rgba(255,255,255,.7)}
+</style>
+<script>
+/* 通知の登録（アプリでログインしたあとに動く） */
+(function(){
+  var src = null, org = '', key = '', LATER = 'kosu_push_later';
+  function close(){ var e = document.getElementById('ps'); if (e) e.parentNode.removeChild(e); }
+  function sheet(t, m, ok, fn){
+    close();
+    var e = document.createElement('div'), b = document.createElement('b'), p = document.createElement('p'), r = document.createElement('div'), n = document.createElement('button'), y = document.createElement('button');
+    e.id = 'ps'; b.textContent = t; p.textContent = m; n.className = 'g'; n.textContent = 'あとで'; y.textContent = ok;
+    n.onclick = function(){ try { localStorage.setItem(LATER, String(Date.now())); } catch (x) {} close(); };
+    y.onclick = fn; if (fn) r.appendChild(n); r.appendChild(y); if (!fn) y.onclick = n.onclick;
+    e.appendChild(b); e.appendChild(p); e.appendChild(r); document.body.appendChild(e);
+  }
+  function bytes(k){ k = k.replace(/-/g, '+').replace(/_/g, '/'); while (k.length % 4) k += '='; return Uint8Array.from(atob(k), function(c){ return c.charCodeAt(0); }); }
+  function same(a, b){ if (!a) return true; a = new Uint8Array(a); return a.length === b.length && a.every(function(v, i){ return v === b[i]; }); }
+  function subscribe(){
+    var k = bytes(key);
+    return navigator.serviceWorker.register('sw.js').then(function(){ return navigator.serviceWorker.ready; }).then(function(reg){
+      return reg.pushManager.getSubscription().then(function(s){
+        if (s && same(s.options && s.options.applicationServerKey, k)) return s;
+        return (s ? s.unsubscribe() : Promise.resolve()).then(function(){ return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: k }); });
+      });
+    }).then(function(s){ src.postMessage({ rlpush: { op: 'sub', sub: JSON.parse(JSON.stringify(s)) } }, org); });
+  }
+  window.addEventListener('message', function(e){
+    var d = e.data && e.data.rlpush, h = '';
+    try { h = new URL(e.origin).hostname; } catch (x) {}
+    if (!d || d.op !== 'init' || !/(^|\.)googleusercontent\.com$/.test(h)) return;
+    src = e.source; org = e.origin; key = String(d.key || '');
+    var later = 0; try { later = +localStorage.getItem(LATER) || 0; } catch (x) {}
+    var wait = Date.now() - later < 43200000, ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+      if (ios && !navigator.standalone && !wait) sheet('通知を受け取るには', 'Safariの共有ボタンから「ホーム画面に追加」をして、ホーム画面のアイコンから開いてください。', 'わかりました');
+      return;
+    }
+    if (Notification.permission === 'granted') { subscribe().catch(function(){}); return; }
+    if (wait) return;
+    if (Notification.permission === 'denied') { sheet('通知がオフになっています', 'スマホの設定で「個数管理」の通知をオンにしてください。', 'わかりました'); return; }
+    sheet('通知をオンにしてください', '入力漏れなどの大事なお知らせが、このスマホに届きます。', '通知をオンにする', function(){
+      Notification.requestPermission().then(function(p){ if (p !== 'granted') { close(); return; } return subscribe().then(close); })
+        .catch(function(){ sheet('通知の登録に失敗しました', '電波の良いところで、アプリを開き直してください。', 'わかりました'); });
+    });
+  });
+})();
+</script>
 </body>
 </html>
